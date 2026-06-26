@@ -1,0 +1,157 @@
+package com.geography.map;
+
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+
+/**
+ * Core Domain Models representing the structural entities of a World Map.
+ */
+record City(String name, int population, boolean isCapital) {}
+
+record Country(String name, String capital, List<City> majorCities, long areaSqKm) {}
+
+record Continent(String name, Map<String, Country> countries) {}
+
+/**
+ * Architectural engine managing a data-dense, highly indexed World Map.
+ */
+public class ComplexWorldMap {
+
+    // Multidimensional nested map architecture for quick geographic indexing
+    // Structure: Continent Name -> Country Name -> Country Object
+    private final Map<String, Map<String, Country>> worldRegistry;
+
+    // Adjacency list representing borders and transit paths between countries
+    private final Map<String, Set<String>> globalBorders;
+
+    public ComplexWorldMap() {
+        this.worldRegistry = new ConcurrentHashMap<>();
+        this.globalBorders = new ConcurrentHashMap<>();
+    }
+
+    /**
+     * Registers a country into the nested map architecture with thread-safe patterns.
+     */
+    public void addCountry(String continent, Country country) {
+        worldRegistry.computeIfAbsent(continent, k -> new ConcurrentHashMap<>())
+                     .put(country.name(), country);
+    }
+
+    /**
+     * Declares a bidirectional bordering connection between two countries.
+     */
+    public void addBorder(String countryA, String countryB) {
+        globalBorders.computeIfAbsent(countryA, k -> ConcurrentHashMap.newKeySet()).add(countryB);
+        globalBorders.computeIfAbsent(countryB, k -> ConcurrentHashMap.newKeySet()).add(countryA);
+    }
+
+    /**
+     * Complex Data Transformation: Flattens the nested data structures using Java Streams 
+     * to extract data by a specific constraint across all continents.
+     */
+    public List<City> getCapitalsWithMinimumPopulation(int minPopulation) {
+        return worldRegistry.values().stream()
+                .flatMap(countryMap -> countryMap.values().stream())
+                .flatMap(country -> country.majorCities().stream())
+                .filter(City::isCapital)
+                .filter(city -> city.population() >= minPopulation)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Advanced Analytical Query: Groups countries globally by landmass size tiers 
+     * and maps them to a structured downstream demographic summary.
+     */
+    public Map<String, Long> getPopulationByCountrySizeTier() {
+        return worldRegistry.values().stream()
+                .flatMap(countryMap -> countryMap.values().stream())
+                .collect(Collectors.groupingBy(
+                    country -> country.areaSqKm() > 500_000 ? "LARGE_LANDMASS" : "SMALL_LANDMASS",
+                    Collectors.summingLong(country -> country.majorCities().stream()
+                                                            .mapToLong(City::population).sum())
+                ));
+    }
+
+    /**
+     * Graph Traversal: Executes a Breadth-First Search (BFS) to find the shortest
+     * border crossing pathway between two global nations.
+     */
+    public List<String> findShortestRoute(String startCountry, String targetCountry) {
+        if (startCountry.equals(targetCountry)) return List.of(startCountry);
+        
+        Queue<List<String>> queue = new LinkedList<>();
+        Set<String> visited = new HashSet<>();
+
+        queue.add(List.of(startCountry));
+        visited.add(startCountry);
+
+        while (!queue.isEmpty()) {
+            List<String> path = queue.poll();
+            String current = path.get(path.size() - 1);
+
+            if (current.equals(targetCountry)) {
+                return path;
+            }
+
+            Set<String> neighbors = globalBorders.getOrDefault(current, Collections.emptySet());
+            for (String neighbor : neighbors) {
+                if (!visited.contains(neighbor)) {
+                    visited.add(neighbor);
+                    List<String> newPath = new ArrayList<>(path);
+                    newPath.add(neighbor);
+                    queue.add(newPath);
+                }
+            }
+        }
+        return Collections.emptyList(); // Return empty if no connected border route exists
+    }
+
+    /**
+     * Test execution entry point containing mocking, parsing, and algorithmic validations.
+     */
+    public static void main(String[] args) {
+        ComplexWorldMap mapEngine = new ComplexWorldMap();
+
+        // --- Mocking European Continent ---
+        List<City> frenchCities = List.of(
+            new City("Paris", 2140000, true),
+            new City("Lyon", 515000, false)
+        );
+        Country france = new Country("France", "Paris", frenchCities, 643801);
+
+        List<City> germanCities = List.of(
+            new City("Berlin", 3660000, true),
+            new City("Munich", 1480000, false)
+        );
+        Country germany = new Country("Germany", "Berlin", germanCities, 357022);
+
+        mapEngine.addCountry("Europe", france);
+        mapEngine.addCountry("Europe", germany);
+
+        // --- Mocking Asian Continent ---
+        List<City> SouthKoreanCities = List.of(
+                new City("Seoul", 9700000, true),
+                new City("Busan", 3400000, false)
+        );
+        Country southKorea = new Country("South Korea", "Seoul", SouthKoreanCities, 100210);
+        mapEngine.addCountry("Asia", southKorea);
+
+        // --- Building Border Topological Graph ---
+        mapEngine.addBorder("France", "Germany");
+        mapEngine.addBorder("Germany", "Poland");
+        mapEngine.addBorder("Poland", "Ukraine");
+
+        // --- Demonstrating Complex Map Querying & Aggregation ---
+        System.out.println("====== HIGH POPULATION CAPITALS (>3M) ======");
+        mapEngine.getCapitalsWithMinimumPopulation(3_000_000).forEach(System.out::println);
+
+        System.out.println("\n====== POPULATION BY COUNTRY LANDMASS SIZE ======");
+        mapEngine.getPopulationByCountrySizeTier().forEach((tier, pop) -> 
+            System.out.println(tier + ": " + pop + " total residents registered."));
+
+        System.out.println("\n====== SHORTED ROUTE TRANSIT PATHWAY ======");
+        List<String> route = mapEngine.findShortestRoute("France", "Ukraine");
+        System.out.println("Route from France to Ukraine: " + (route.isEmpty() ? "Disconnected" : route));
+    }
+}
